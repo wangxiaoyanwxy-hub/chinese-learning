@@ -5,9 +5,48 @@ const root = document.querySelector("#main");
 const storageKey = "hanzi-island:v1:" + new URL("./", location.href).pathname;
 const modes = { read: "认读", write: "听写" };
 const statuses = { new: "未练", good: "已掌握", again: "待复习" };
+const courseUnits = [
+  { title: "第一单元", positions: ["1", "2", "3", "园地一", "识字1", "识字2", "识字3", "识字4",
+    "园地二", "4", "5", "6", "园地三"], ids: [
+    "local-3016bd90-8a71-44e7-802c-9c23018ea9fe",
+    "local-a0e58e8b-64a5-41ad-81f0-8e404e3ae5a9",
+    "local-19bc7d97-3506-44a0-838b-6f964160aafe",
+    "local-fd9d3060-abaf-4f7a-8994-bc87775a9ac4",
+    "local-a8071b9a-4e4b-4992-83f3-181573564545",
+    "local-e2664ccc-d4c6-40fe-8130-0fe43fe8d866",
+    "local-8e917f1a-605c-4ed7-8045-6f5710eb296b",
+    "local-d4dfbdd0-7639-4cf9-8ff5-4d700077d1b5",
+    "local-b55248dd-42a9-4961-8774-8e5847ad3e81",
+    "local-89f44d21-7d17-4d7d-8036-2aca671c59c7",
+    "local-a9842915-367d-4928-846b-e637cf2775f2",
+    "local-4aaac33f-98ac-45dc-8fc4-2734c94ed5d6",
+    "local-8875d8f8-e3bc-4643-8d5f-db14cf7adf51"
+  ] },
+  { title: "第二单元", positions: ["7", "7", "8", "9", "10", "园地四", "11", "12", "13", "园地五",
+    "14", "15", "16", "17", "园地六"], ids: course.map(lesson => lesson.id) },
+  { title: "第三单元", positions: ["18", "18", "19", "20", "园地七", "21", "22", "23", "园地八"], ids: [
+    "local-6fb1baa8-7cd7-4f05-8895-8bfb8d0f2770",
+    "local-f5f2f88c-83cc-44b4-8a8e-6e0e9dcead8c",
+    "local-5b97dd23-c932-47ed-86b4-55cc7fb87b58",
+    "local-10b78b80-1200-4d51-8532-d66a1bcefd72",
+    "local-48beec08-9c85-45f3-8847-0cfe1fdef5c4",
+    "local-ac657e5d-8383-4a01-86d8-9e529b77eb92",
+    "local-ffd87ecf-2a6f-46ea-8d49-a75d16e08bce",
+    "local-c66d0d36-a723-4214-8747-d2d6430ab183",
+    "local-c3a45cd5-ac31-492c-8847-d52539f7f54b"
+  ] }
+];
+const unitById = new Map();
+const unitByPosition = new Map();
+courseUnits.forEach(({ positions, ids }, unit) => {
+  ids.forEach((id, order) => unitById.set(id, { unit, order }));
+  positions.forEach((position, order) => {
+    if (!unitByPosition.has(position)) unitByPosition.set(position, { unit, order });
+  });
+});
 const view = {
-  lessonId: course.find(lesson => lesson.kind === "words")?.id ?? course[0]?.id,
-  parentId: course[0]?.id,
+  lessonId: null,
+  parentId: null,
   type: "entries",
   selections: new Map(),
   reviewMode: "read",
@@ -113,6 +152,28 @@ const escape = text => String(text).replace(/[&<>"']/g, character => (
   { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[character]
 ));
 
+function lessonPosition(lesson) {
+  const known = unitById.get(lesson.id);
+  if (known) return known;
+  const title = lesson.title.normalize("NFKC").replace(/\s+/gu, "");
+  const garden = title.match(/^语文园地\(([一二三四五六七八])\)/u);
+  if (garden) return unitByPosition.get("园地" + garden[1]);
+  const numbered = title.match(/^(识字)?(?:第)?(\d{1,2})(?=课|《|[.、])/u);
+  if (numbered) return unitByPosition.get((numbered[1] ?? "") + Number(numbered[2]));
+}
+
+function lessonDirectory() {
+  const groups = [...courseUnits.map(({ title }) => ({ title, entries: [] })),
+    { title: "其他课文", entries: [] }];
+  for (const lesson of lessons()) {
+    const { unit, order } = lessonPosition(lesson) ?? { unit: courseUnits.length, order: 0 };
+    groups[unit].entries.push({ lesson, order });
+  }
+  return groups.filter(group => group.entries.length).map(({ title, entries }) => ({
+    title, lessons: entries.sort((a, b) => a.order - b.order).map(entry => entry.lesson)
+  }));
+}
+
 function itemsFor(lesson, type = "entries") {
   const make = (text, pinyin, category, kind, context = "") => ({
     key: JSON.stringify([lesson.id, kind, kind === "poem" ? "" : text]),
@@ -167,8 +228,8 @@ function currentSelection(lesson, items) {
 }
 
 function selectPage() {
-  const catalog = lessons();
-  const lesson = findLesson(view.lessonId) ?? catalog[0];
+  const directory = lessonDirectory();
+  const lesson = findLesson(view.lessonId) ?? directory[0]?.lessons[0];
   if (!lesson) return heading("选课练习", "可以在家长管理中添加课文。");
   view.lessonId = lesson.id;
   const items = itemsFor(lesson, view.type);
@@ -181,10 +242,11 @@ function selectPage() {
   return heading("选课练习", "今天想练哪一课？挑好字词，就可以开始认读或听写。", "<i>读</i><i>写</i>") +
     '<div class="columns section"><aside class="card stack" aria-labelledby="lesson-label">' +
     '<h2 id="lesson-label">课文目录</h2><div class="lesson-nav">' +
-    catalog.map(item => '<button class="lesson" type="button" data-action="lesson" data-value="' + escape(item.id) +
+    directory.map(group => '<section class="lesson-unit"><h3>' + group.title + '</h3>' +
+    group.lessons.map(item => '<button class="lesson" type="button" data-action="lesson" data-value="' + escape(item.id) +
       '" aria-current="' + (item.id === lesson.id) + '"><span>' + escape(item.title) + '</span>' +
       '<small>' + escape(item.group?.split(" · ")[0] || (item.id.startsWith("local-") ? "自定义" : "")) +
-      '</small></button>').join("") + '</div></aside>' +
+      '</small></button>').join("") + '</section>').join("") + '</div></aside>' +
     '<section class="card stack"><div class="stack"><div><p class="small subtle">' +
     escape([lesson.group, lesson.author].filter(Boolean).join(" ／ ")) + '</p><h2>' + escape(lesson.title) +
     '</h2></div><div class="row" aria-label="练习范围">' +
@@ -236,10 +298,10 @@ function reviewPage() {
 }
 
 function parentPage() {
-  const catalog = lessons();
-  const lesson = findLesson(view.parentId) ?? catalog[0];
+  const directory = lessonDirectory();
+  const lesson = findLesson(view.parentId) ?? directory[0]?.lessons[0];
   const items = lesson ? allItems(lesson) : [];
-  const total = catalog.flatMap(allItems);
+  const total = lessons().flatMap(allItems);
   if (lesson) view.parentId = lesson.id;
   return heading("家长管理", "查看练习进度、添加课文，或把本机记录备份到文件。") +
     '<div class="parent-grid section"><section class="card stack"><h2>学习进度</h2><div class="metrics">' +
@@ -265,8 +327,9 @@ function parentPage() {
     '</select></label><button class="secondary" data-action="voice-test">试听普通话</button>' +
     '<p class="small subtle">使用设备上的普通话语音。iPad 如无声音，可先在系统设置下载普通话语音，再重新打开应用。</p></section></div>' +
     '<section class="card stack section"><h2>按课调整进度</h2><label>选择课文<select data-change="parent-lesson">' +
-    catalog.map(item => '<option value="' + escape(item.id) + '"' + (item.id === lesson?.id ? " selected" : "") +
-      '>' + escape(item.title) + '</option>').join("") + '</select></label>' +
+    directory.map(group => '<optgroup label="' + group.title + '">' +
+      group.lessons.map(item => '<option value="' + escape(item.id) + '"' + (item.id === lesson?.id ? " selected" : "") +
+      '>' + escape(item.title) + '</option>').join("") + '</optgroup>').join("") + '</select></label>' +
     '<details id="progress-details"><summary>查看和调整 ' + items.length + ' 项</summary>' +
     items.map((item, index) => '<div class="parent-item row spread"><strong>' + escape(item.kind === "poem" ?
       item.title : item.text) + ' <span class="small subtle">· ' + item.category + '</span></strong><div class="row">' +

@@ -68,6 +68,8 @@ nav a[aria-current="page"] { background: var(--mint); color: var(--leaf); }
 .note.sample { color: #63371f; background: #fff0db; }
 .note a { font-weight: 700; color: inherit; }
 .lesson-nav { display: grid; gap: .5rem; max-height: 56vh; overflow: auto; padding: 3px; }
+.lesson-unit { display: grid; gap: .5rem; min-width: 0; }
+.lesson-unit h3 { color: var(--leaf); font-size: .95rem; padding: .65rem .25rem .15rem; }
 .lesson { text-align: left; width: 100%; display: flex; align-items: center; justify-content: space-between; gap: .65rem; font-weight: 700; }
 .lesson span { overflow-wrap: anywhere; }
 .lesson[aria-current="true"] { background: var(--mint); color: var(--leaf); border-color: #96b6a2; }
